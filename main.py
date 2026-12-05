@@ -7,7 +7,7 @@ Debug view: click on the marker in the camera image to learn its colour.
 import os
 os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
 os.environ.setdefault("GLOG_minloglevel", "2")
-os.chdir(os.path.dirname(os.path.abspath(__file__)))   # config.json / calibration.json live next to main.py
+os.chdir(os.path.dirname(os.path.abspath(__file__)))  
 
 import numpy as np
 import cv2
@@ -19,7 +19,6 @@ from marker_tracking import MarkerDetector, PointerFilter
 from hand_tracking import MediaPipeFingerDetector
 from graphics import draw_line, circle_outline, fill_circle, put_text
 from GUI import App
-from remote_input import RemoteInput
 
 BOARD_WIN, DEBUG_WIN = "Board", "Camera view"
 
@@ -47,7 +46,6 @@ def debug_view(frame, detector, mapper, meas):
 def main():
     cfg = Config.load()
     app = App(cfg)
-    remote = RemoteInput(cfg, False)
     cam = Camera(cfg)
     detectors = {"marker": MarkerDetector(cfg), "finger": MediaPipeFingerDetector(cfg)}
     pfilter = PointerFilter(cfg.filt_min_alpha, cfg.filt_max_alpha, cfg.filt_speed_ref,
@@ -112,22 +110,28 @@ def main():
             cv2.destroyWindow(DEBUG_WIN)
             debug_open = False
 
-        # keyboard / remote
+        # keyboard controls
         key = cv2.waitKeyEx(1)
-        events = remote.poll(key)
-        if key in (ord("z"), ord("x")):
-            events.append("left" if key == ord("z") else "right")
-        for ev in events:
-            app.click(ev)
-        if key in (27, ord("q")):
+        key_char = key & 0xFF
+        # Left / Right arrows
+        if key in (2424832, 65361, 63234) or key_char == ord("z"):
+            app.click("left")
+        elif key in (2555904, 65363, 63235) or key_char == ord("x"):
+            app.click("right")
+        elif key_char in (27, ord("q")):
             running = False
-        elif key == ord("m"):
-            app.flags["tracking"] = cfg.tracking = "finger" if app.flags["tracking"] == "marker" else "marker"
-        elif key == ord("d"):
+
+        elif key_char == ord("m"):
+            app.flags["tracking"] = cfg.tracking = (
+                "finger" if app.flags["tracking"] == "marker" else "marker"
+            )
+        elif key_char == ord("d"):
             app._toggle("debug")
-        elif key == ord("f"):
-            cv2.setWindowProperty(BOARD_WIN, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-        elif key == ord("c") and "calibrate" not in app.requests:
+        elif key_char == ord("f"):
+            cv2.setWindowProperty(
+                BOARD_WIN, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN
+            )
+        elif key_char == ord("c") and "calibrate" not in app.requests:
             app.requests.append("calibrate")
 
         # requests from the interface
@@ -145,7 +149,6 @@ def main():
                     print(f"calibration saved; corner fit error {mapper.corner_error():.3f} px")
 
     cam.close()
-    remote.close()
     cv2.destroyAllWindows()
 
 

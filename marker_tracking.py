@@ -1,4 +1,4 @@
-"""Colour-marker pointer detection using cv2 directly."""
+# Color marker detection and pointer filtering (to be used for a laser poijnter)
 import cv2
 import numpy as np
 

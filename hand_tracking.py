@@ -1,4 +1,4 @@
-"""Index-finger tracking with MediaPipe Hands. Pointer = landmark 8 (index tip)."""
+# Index-finger tracking with MediaPipe Hands. Pointer = landmark 8 (index tip).
 import mediapipe as mp
 import numpy as np
 
@@ -14,8 +14,6 @@ def point_in_convex_quad(p, q):
 
 
 class MediaPipeFingerDetector:
-    """detect(frame) -> (x, y) pixel or None."""
-
     last_mask = None
 
     def __init__(self, cfg):

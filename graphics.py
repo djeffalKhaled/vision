@@ -1,9 +1,5 @@
-"""Drawing primitives implemented with NumPy (no cv2.line / cv2.circle ...).
+#Drawing primitives implemented with NumPy
 
-All images are uint8 arrays of shape (H, W, 3) in BGR order.  The only OpenCV
-calls in this module are text rendering (putText / getTextSize): writing a
-vector font by hand is outside the scope of the project.
-"""
 import numpy as np
 import cv2
 
@@ -13,9 +9,7 @@ def rgb(r, g, b):
     return (b, g, r)
 
 
-# ----------------------------------------------------------------------------
-# Rectangles / circles
-# ----------------------------------------------------------------------------
+# Rectangles and circles (filled or outlined)
 def fill_rect(img, x0, y0, x1, y1, color):
     h, w = img.shape[:2]
     x0, x1 = max(0, int(x0)), min(w, int(x1))
@@ -114,9 +108,7 @@ def draw_polyline(img, pts, color, thickness=1):
         draw_line(img, a, b, color, thickness)
 
 
-# ----------------------------------------------------------------------------
-# Resampling (nearest neighbour, written with index arrays)
-# ----------------------------------------------------------------------------
+# Resampling
 def resize_nn(img, new_w, new_h):
     ih, iw = img.shape[:2]
     xs = np.minimum((np.arange(new_w) * iw / new_w).astype(int), iw - 1)
@@ -145,9 +137,7 @@ def render_view(img, zoom, cx, cy, vw, vh, bg):
     return out, s
 
 
-# ----------------------------------------------------------------------------
-# Colour
-# ----------------------------------------------------------------------------
+# color related funcs
 def hsv_to_bgr(h, s, v):
     """Vectorised HSV (h in degrees, s,v in 0..1) -> BGR uint8."""
     h = np.asarray(h, np.float64) % 360.0
@@ -166,9 +156,7 @@ def hsv_to_bgr(h, s, v):
     return (np.clip(out, 0, 1) * 255).astype(np.uint8)
 
 
-# ----------------------------------------------------------------------------
-# Text (OpenCV Hershey font)
-# ----------------------------------------------------------------------------
+# Text
 def text_size(text, scale=1.0, thick=2):
     (w, h), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
     return w, h

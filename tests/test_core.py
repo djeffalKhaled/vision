@@ -6,7 +6,6 @@ from config import Config
 from calibration import compute_homography, apply_homography, BoardMapper, order_corners
 from marker_tracking import (MarkerDetector, FingerDetector, PointerFilter, bgr_to_hsv, erode,
                        dilate, opening, connected_components, quad_mask)
-from remote_input import RemoteInput
 from graphics import fill_circle, draw_line, hsv_to_bgr, render_view
 from GUI import App, TOP
 
@@ -197,7 +196,6 @@ def test_finger_roi_removes_decoy():
 
 def test_keyboard_arrows():
     cfg = Config(); cfg.debounce_s = 0
-    r = RemoteInput(cfg)
     assert r.poll(2555904) == ["left"] and r.poll(2424832) == ["right"]     # Right=Next, Left=Prev
     assert r.poll(2228224) == ["left"] and r.poll(2162688) == ["right"]     # PgDn / PgUp
     cfg.arrows_literal = True

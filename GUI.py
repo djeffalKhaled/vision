@@ -213,10 +213,7 @@ class App:
             put_center(img, "Computer Vision Project", W // 2, 100, 1.6, C_ACC, 4)
         elif pg == "draw":
             rect_outline(img, 0, TOP, W, H, (200, 200, 200), 3)
-            if self.canvas.empty() and not self.pen_down:
-                put_center(img, "Left click = pen down / up    Right click = pen up / back", W // 2, H // 2, 0.9, (190, 190, 190), 2)
         elif pg == "objects":
-            put_text(img, "Left click: grab / drop an object. Right click: drop.", 40, TOP + 50, 0.9, GREY, 2)
             for i, o in enumerate(self.objects): self._draw_object(img, o, self.grabbed is not None and self.grabbed["i"] == i)
         elif pg == "validate": self._draw_validate(img)
         elif pg == "settings": put_center(img, "Settings", W // 2, 150, 1.2, C_ACC, 3)
