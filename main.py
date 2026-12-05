@@ -15,7 +15,7 @@ import cv2
 from config import Config
 from calibration import BoardMapper, calibrate_interactive
 from camera import Camera
-from marker_tracking import MarkerDetector, PointerFilter, bgr_to_hsv
+from marker_tracking import MarkerDetector, PointerFilter
 from hand_tracking import MediaPipeFingerDetector
 from graphics import draw_line, circle_outline, fill_circle, put_text
 from GUI import App
@@ -70,8 +70,8 @@ def main():
         if event != cv2.EVENT_LBUTTONDOWN or frame is None or app.flags["tracking"] == "finger":
             return
         patch = frame[max(0, y - 3):y + 4, max(0, x - 3):x + 4]
-        h, s, v = bgr_to_hsv(patch)
-        hm, sm, vm = float(np.median(h)), float(np.median(s)), float(np.median(v))
+        hsv = cv2.cvtColor(patch.astype(np.float32) / 255.0, cv2.COLOR_BGR2HSV)
+        hm, sm, vm = (float(np.median(hsv[..., i])) for i in range(3))
         cfg.h_min, cfg.h_max = (hm - 28) % 360, (hm + 28) % 360
         cfg.s_min, cfg.v_min = max(0.25, sm - 0.3), max(0.2, vm - 0.3)
         cfg.save()
