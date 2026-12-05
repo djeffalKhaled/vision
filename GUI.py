@@ -14,7 +14,7 @@ BG, INK, GREY, RED = (252, 252, 250), (40, 40, 40), (140, 140, 140), rgb(200, 30
 C_BAR, C_BTN, C_ACC = rgb(235, 238, 245), rgb(60, 90, 170), rgb(20, 70, 160)
 CARD_COLORS = [rgb(40, 90, 170), rgb(200, 90, 30), rgb(150, 50, 140), rgb(30, 130, 150), rgb(90, 90, 110), rgb(170, 40, 40)]
 PEN_COLORS = [("Black", rgb(25, 25, 25)), ("Red", rgb(220, 30, 30)), ("Blue", rgb(30, 60, 220)), ("Orange", rgb(240, 130, 0))]
-PEN_THICK, ERASER_SIZE, TOP, MODES = [("Thin", 3), ("Medium", 8), ("Thick", 16)], 40, 80, ("marker", "finger", "skin")
+PEN_THICK, ERASER_SIZE, TOP, MODES = [("Thin", 3), ("Medium", 8), ("Thick", 16)], 40, 80, ("marker", "finger")
 OBJECTS = [dict(kind="square", x=250, y=330, s=90, c=rgb(40, 90, 170)), dict(kind="circle", x=620, y=380, s=55, c=rgb(220, 120, 20)),
            dict(kind="bar", x=980, y=330, s=120, c=rgb(150, 50, 140))]
 HALF = {"square": (1.0, 1.0), "bar": (2.2, 0.35)}      # half width / height of an object, in units of its size "s"
@@ -210,8 +210,7 @@ class App:
         img[:] = BG
         if pg != "main": fill_rect(img, 0, 0, W, TOP, C_BAR)
         if pg == "main":                                            # page content, under the drawing layers
-            put_center(img, "SMART INTERACTIVE WHITEBOARD", W // 2, 100, 1.6, C_ACC, 4)
-            put_center(img, "Point with the marker, NEXT = left click, PREVIOUS = right click", W // 2, 150, 0.8, GREY, 2)
+            put_center(img, "Computer Vision Project", W // 2, 100, 1.6, C_ACC, 4)
         elif pg == "draw":
             rect_outline(img, 0, TOP, W, H, (200, 200, 200), 3)
             if self.canvas.empty() and not self.pen_down:

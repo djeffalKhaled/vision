@@ -15,10 +15,10 @@ import cv2
 from config import Config
 from calibration import BoardMapper, calibrate_interactive
 from camera import Camera
-from detection import MarkerDetector, PointerFilter, bgr_to_hsv
+from marker_tracking import MarkerDetector, PointerFilter, bgr_to_hsv
 from hand_tracking import MediaPipeFingerDetector
 from graphics import draw_line, circle_outline, fill_circle, put_text
-from interaction import App
+from GUI import App
 from remote_input import RemoteInput
 
 BOARD_WIN, DEBUG_WIN = "Board", "Camera view"

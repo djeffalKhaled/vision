@@ -69,9 +69,6 @@ def circle_outline(img, cx, cy, r, color, t=2):
     img[y0:y1, x0:x1][(d2 <= r * r) & (d2 >= r_in * r_in)] = color
 
 
-# ----------------------------------------------------------------------------
-# Lines (sampled DDA + disc stamping => thick lines with round caps)
-# ----------------------------------------------------------------------------
 _DISK_CACHE = {}
 
 

@@ -4,11 +4,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np
 from config import Config
 from calibration import compute_homography, apply_homography, BoardMapper, order_corners
-from detection import (MarkerDetector, FingerDetector, PointerFilter, bgr_to_hsv, erode,
+from marker_tracking import (MarkerDetector, FingerDetector, PointerFilter, bgr_to_hsv, erode,
                        dilate, opening, connected_components, quad_mask)
 from remote_input import RemoteInput
 from graphics import fill_circle, draw_line, hsv_to_bgr, render_view
-from interaction import App, TOP
+from GUI import App, TOP
 
 
 def test_homography_roundtrip():

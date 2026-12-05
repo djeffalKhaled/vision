@@ -17,7 +17,7 @@ class Config:
     board_w: int = 1280
     board_h: int = 720
     # ---- camera ---------------------------------------------------------------
-    camera_index: int = 0
+    camera_index: int = 1
     cam_w: int = 640
     cam_h: int = 480
     intrinsics_path: str = "intrinsics.npz"   # optional (calibrate_intrinsics.py)
