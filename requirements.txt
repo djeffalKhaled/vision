@@ -1,6 +1,7 @@
+# IMPORTANT: only ONE opencv package may be installed (mediapipe needs opencv-contrib-python).
 # pip uninstall -y opencv-python opencv-python-headless opencv-contrib-python
 # pip install -r requirements.txt
 numpy<2
 opencv-contrib-python>=4.9,<4.12
 mediapipe==0.10.21      # requires python 3.9 - 3.12
-# pynput                # optional for remote input
+pymupdf>=1.24           # PDF page: rendering + text extraction

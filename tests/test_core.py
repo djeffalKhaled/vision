@@ -1,13 +1,12 @@
-"""Headless tests (no camera, no GUI):  python tests/test_core.py"""
-import os, sys
+"""Headless tests (no camera, no window):  python tests/test_core.py"""
+import os, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import numpy as np
+import pymupdf
 from config import Config
-from calibration import compute_homography, apply_homography, BoardMapper, order_corners
-from marker_tracking import (MarkerDetector, FingerDetector, PointerFilter, bgr_to_hsv, erode,
-                       dilate, opening, connected_components, quad_mask)
-from graphics import fill_circle, draw_line, hsv_to_bgr, render_view
-from GUI import App, TOP
+from calibration import compute_homography, apply_homography, BoardMapper, is_convex_quad
+from hand_tracking import PointerFilter, point_in_convex_quad
+from GUI import App, TOP, text_box
 
 
 def test_homography_roundtrip():
@@ -21,235 +20,256 @@ def test_homography_roundtrip():
     assert err < 1e-6, err
 
 
-def test_hsv_matches_opencv():
-    import cv2
-    rs = np.random.RandomState(1)
-    img = rs.randint(0, 256, (50, 50, 3)).astype(np.uint8)
-    h, s, v = bgr_to_hsv(img)
-    ref = cv2.cvtColor(img, cv2.COLOR_BGR2HSV_FULL).astype(float)
-    dh = np.abs(h - ref[..., 0] * 360 / 255)
-    dh = np.minimum(dh, 360 - dh)          # hue is circular
-    gray = s < 0.05                        # hue undefined for greys
-    assert dh[~gray].max() < 2.5, dh[~gray].max()
-    assert np.abs(s * 255 - ref[..., 1]).max() < 1.5
-    assert np.abs(v * 255 - ref[..., 2]).max() < 1.5
+def _x_direction(corners_img):
+    """Board-x change when the fingertip moves from the board's left half to its right half."""
+    m = BoardMapper.from_corners(corners_img, 1280, 720)
+    left = m.to_image((320, 360))                   # where these board points appear in the camera image
+    right = m.to_image((960, 360))
+    return m.to_board(right)[0] - m.to_board(left)[0], m
 
 
-def test_morphology():
-    m = np.zeros((20, 20), bool); m[5:12, 5:12] = True; m[0, 0] = True
-    o = opening(m, 1)
-    assert not o[0, 0] and o[8, 8]
+def test_x_axis_follows_the_projection():
+    """Corners are clicked in projected order (TL, TR, BR, BL): moving right on the board must move the
+    cursor right, whether the camera sees the board straight or mirrored (camera facing the user)."""
+    straight = [(100, 80), (540, 95), (560, 400), (90, 385)]          # TL appears at image left
+    mirrored = [(540, 95), (100, 80), (90, 385), (560, 400)]          # TL appears at image right
+    for corners in (straight, mirrored):
+        dx, m = _x_direction(corners)
+        assert dx > 600, dx                                           # +640 board px, same direction
+        assert m.corner_error() < 1e-6
+        assert np.allclose(m.to_board(corners[0]), (0, 0), atol=1e-6)
+        assert np.allclose(m.to_board(corners[2]), (1280, 720), atol=1e-6)
 
 
-def test_full_pipeline_synthetic():
-    """Fake camera looking at the board with a perspective, green marker at a known place."""
-    cfg = Config()
-    Ht = np.array([[0.45, 0.06, 90], [-0.03, 0.42, 60], [2e-4, 1e-4, 1.0]])   # board -> image
-    corners_b = np.array([[0, 0], [1280, 0], [1280, 720], [0, 720]], float)
-    corners_i = apply_homography(Ht, corners_b) + np.random.RandomState(2).randn(4, 2) * 0.4
-    mapper = BoardMapper.from_corners(corners_i[[2, 0, 3, 1]], 1280, 720)  # shuffled order
-    det = MarkerDetector(cfg)
-    errs = []
-    for tb in [(100, 100), (640, 360), (1180, 650), (300, 600)]:
-        frame = np.full((480, 640, 3), 90, np.uint8)
-        ti = apply_homography(Ht, tb)[0]
-        fill_circle(frame, ti[0], ti[1], 6, (40, 220, 60))               # green marker
-        fill_circle(frame, 20, 20, 2, (40, 220, 60))                     # tiny noise blob
-        m = det.detect(frame)
-        assert m is not None
-        b = mapper.to_board(m)
-        errs.append(np.hypot(*(b - np.array(tb))))
-    assert max(errs) < 6, errs
-    # no marker -> None
-    assert det.detect(np.full((480, 640, 3), 90, np.uint8)) is None
+def test_flip_x_reverses_only_horizontal_mapping():
+    m = BoardMapper.from_corners([(100, 80), (540, 95), (560, 400), (90, 385)], 1280, 720)
+    left = m.to_image((320, 360))
+    right = m.to_image((960, 360))
+    normal_left, normal_right = m.to_board(left), m.to_board(right)
+    flipped_left = m.to_board(left, flip_x=True)
+    flipped_right = m.to_board(right, flip_x=True)
+    assert normal_right[0] > normal_left[0]
+    assert flipped_right[0] < flipped_left[0]
+    assert np.allclose(flipped_left[1], normal_left[1])
+    assert np.allclose(flipped_right[1], normal_right[1])
 
 
-def test_filter():
-    f = PointerFilter(hold=3)
-    rs = np.random.RandomState(0)
-    raw = [(500 + rs.randn() * 1.5, 300 + rs.randn() * 1.5) for _ in range(50)]
-    out = np.array([f.update(r)[0] for r in raw])
-    assert out[10:].std(axis=0).max() < 0.7 * np.array(raw).std(axis=0).min()
-    for _ in range(3):
-        assert f.update(None)[0] is not None
-    assert f.update(None)[0] is None
-
-
-def click_at(app, x, y, kind="left"):
-    app.set_pointer((x, y)); app.click(kind)
-
-
-def button_center(app, label):
-    for b in app.buttons():
-        if b.label == label:
-            x0, y0, x1, y1 = b.rect
-            return (x0 + x1) / 2, (y0 + y1) / 2
-    raise KeyError(label)
-
-
-def test_app_flow():
-    app = App(Config())
-    app.render()
-    click_at(app, *button_center(app, "Draw")); assert app.page == "draw"
-    click_at(app, *button_center(app, "Red")) if False else None
-    # pick 2nd colour (swatch buttons have empty labels -> by index)
-    sw = [b for b in app.buttons() if b.swatch is not None]
-    click_at(app, *[(sw[1].rect[0] + sw[1].rect[2]) / 2, (sw[1].rect[1] + sw[1].rect[3]) / 2]); assert app.pen_color == 1
-    click_at(app, *button_center(app, "Thick")); assert app.pen_thick == 2
-    click_at(app, 200, 300)                       # pen down
-    assert app.pen_down
-    for x in range(200, 600, 10):
-        app.set_pointer((x, 300 + 40 * np.sin(x / 50)))
-    click_at(app, 600, 300)                       # pen up
-    assert not app.pen_down and app.canvas.mask.sum() > 1000
-    img = app.render()
-    click_at(app, *button_center(app, "Undo")); assert app.canvas.empty()
-    click_at(app, 10, 10, "right"); assert app.page == "main"     # right click = back (pen is up)
-    # images + zoom
-    click_at(app, *button_center(app, "Images")); assert app.page == "images"
-    click_at(app, *button_center(app, "Test pattern")); assert app.page == "viewer"
-    click_at(app, *button_center(app, "Zoom +")); assert abs(app.zoom - 1.5) < 1e-9
-    app.render(); click_at(app, 900, 300)         # recentre
-    assert app.vc[0] > 320
-    click_at(app, *button_center(app, "Reset")); assert app.zoom == 1.0
-    app.render()
-    click_at(app, 5, 5, "right"); assert app.page == "images"
-    click_at(app, 5, 5, "right"); assert app.page == "main"
-    # objects drag & drop
-    click_at(app, *button_center(app, "Objects"))
-    o = app.objects[0]; x0, y0 = o["x"], o["y"]
-    click_at(app, x0, y0); assert app.grabbed is not None
-    app.set_pointer((x0 + 100, y0 + 50)); click_at(app, x0 + 100, y0 + 50)
-    assert app.grabbed is None and abs(app.objects[-1]["x"] - (x0 + 100)) < 1
-    app.render()
-    app.home()
-    # lesson + annotation
-    click_at(app, *button_center(app, "Lesson"))
-    for i in range(5):
-        app.lesson_idx = i; app.render()
-    click_at(app, *button_center(app, "Annotate")); assert app.annotate
-    click_at(app, 300, 400); app.set_pointer((500, 450)); click_at(app, 500, 450)
-    assert app.annot[app.lesson_idx].mask.any()
-    app.home()
-    # settings / validation
-    click_at(app, *button_center(app, "Settings"))
-    click_at(app, *button_center(app, "Check accuracy")); assert app.page == "validate"
-    for t in list(app.val["targets"]):
-        app.render(); click_at(app, t[0] + 3, t[1] - 4)
-    app.render(); assert max(app.val["errs"]) < 6
-    click_at(app, *button_center(app, "Retry")); assert app.page == "validate" and app.val["idx"] == 0
-    app.home()
-    click_at(app, *button_center(app, "Quit")); assert "quit" in app.requests
-    # pointer lost never crashes
-    app.set_pointer(None); app.click("left"); app.render()
-
-
-def test_render_view():
-    img = np.zeros((100, 200, 3), np.uint8); img[:, :100] = 255
-    v, s = render_view(img, 2.0, 100, 50, 400, 200, (7, 7, 7))
-    assert v.shape == (200, 400, 3) and abs(s - 4.0) < 1e-9
-    assert v[100, 150, 0] == 255 and v[100, 250, 0] == 0
-
-
-SKIN = (120, 150, 200)   # BGR skin-like colour
-
-
-def _hand(frame, base, tip, thick=22):
-    """Arm from `base` to `tip` plus a palm disc, in skin colour."""
-    draw_line(frame, base, tip, SKIN, thick)
-    mid = (base[0] + 0.8 * (tip[0] - base[0]), base[1] + 0.8 * (tip[1] - base[1]))
-    fill_circle(frame, mid[0], mid[1], 22, SKIN)
-    draw_line(frame, mid, tip, SKIN, 8)                       # index finger
-
-
-def test_connected_components():
-    m = np.zeros((30, 30), bool); m[2:6, 2:6] = True; m[20:28, 10:25] = True
-    comps = connected_components(m, 5)
-    assert sorted(len(c[0]) for c in comps) == [16, 120]
-
-
-def test_finger_tracking():
-    cfg = Config(); det = FingerDetector(cfg)
-    cases = [((320, 479), (330, 120)),     # arm from the bottom, pointing up
-             ((639, 400), (250, 200)),     # arm from the right side
-             ((0, 300), (400, 150))]       # arm from the left side
-    for base, tip in cases:
-        frame = np.full((480, 640, 3), 70, np.uint8)
-        _hand(frame, base, tip)
-        fill_circle(frame, 560, 80, 30, SKIN)                 # smaller "face" decoy blob
-        m = det.detect(frame)
-        assert m is not None and np.hypot(m[0] - tip[0], m[1] - tip[1]) < 12, (base, tip, m)
-    assert det.detect(np.full((480, 640, 3), 70, np.uint8)) is None
-
-
-def test_finger_roi_removes_decoy():
-    cfg = Config(); det = FingerDetector(cfg)
-    quad = np.array([[50, 40], [600, 40], [600, 460], [50, 460]], float)
-    det.set_roi_quad(quad)
-    frame = np.full((480, 640, 3), 70, np.uint8)
-    _hand(frame, (320, 459), (330, 150))
-    fill_circle(frame, 20, 20, 60, SKIN)                      # big blob OUTSIDE the board area
-    m = det.detect(frame)
-    assert m is not None and abs(m[0] - 330) < 8 and abs(m[1] - 150) < 8, m
-    assert quad_mask(quad, (480, 640), 1)[240, 300] and not quad_mask(quad, (480, 640), 1)[10, 10]
-
-
-def test_keyboard_arrows():
-    cfg = Config(); cfg.debounce_s = 0
-    assert r.poll(2555904) == ["left"] and r.poll(2424832) == ["right"]     # Right=Next, Left=Prev
-    assert r.poll(2228224) == ["left"] and r.poll(2162688) == ["right"]     # PgDn / PgUp
-    cfg.arrows_literal = True
-    assert r.poll(2424832) == ["left"] and r.poll(2555904) == ["right"]     # literal
-    assert r.poll(-1) == [] and r.poll(ord("a")) == []
-
-
-def test_settings_tracking_toggle():
-    app = App(Config()); app.render()
-    click_at(app, *button_center(app, "Settings"))
-    for before, after in [("marker", "finger"), ("finger", "skin"), ("skin", "marker")]:
-        app.render(); click_at(app, *button_center(app, f"Tracking: {before}"))
-        assert app.flags["tracking"] == after
-
-
-def _fake_hand(tip_xy):
-    pts = [(0.5, 0.9)] * 21
-    pts[8] = tip_xy
-    return pts
-
-
-def test_mediapipe_wrapper():
-    from hand_tracking import MediaPipeFingerDetector, point_in_convex_quad
-    seen = {}
-
-    def backend(rgb):
-        seen["shape"] = rgb.shape; seen["px"] = rgb[0, 0].tolist()
-        return [_fake_hand((0.25, 0.5))]
-    det = MediaPipeFingerDetector(Config(), backend=backend)
-    frame = np.zeros((480, 640, 3), np.uint8); frame[0, 0] = (10, 20, 30)      # BGR
-    x, y = det.detect(frame)
-    assert (x, y) == (160.0, 240.0)                       # landmark 8, scaled to pixels
-    assert seen["px"] == [30, 20, 10] and seen["shape"] == (480, 640, 3)      # RGB order
-    assert len(det.last_landmarks) == 21
-    # two hands: the one whose index tip is inside the board area wins
-    det2 = MediaPipeFingerDetector(Config(), backend=lambda rgb: [_fake_hand((0.05, 0.05)), _fake_hand((0.6, 0.6))])
-    det2.set_roi_quad([[200, 150], [600, 150], [600, 450], [200, 450]])
-    x, y = det2.detect(frame)
-    assert abs(x - 384) < 1e-6 and abs(y - 288) < 1e-6
-    # no hand
-    assert MediaPipeFingerDetector(Config(), backend=lambda rgb: []).detect(frame) is None
-    assert point_in_convex_quad((5, 5), [(0, 0), (10, 0), (10, 10), (0, 10)])
-
-
-def test_mediapipe_tasks_api_present():
-    """Real-API smoke test (model file itself cannot be downloaded in the sandbox)."""
+def test_wrong_click_order_rejected():
+    crossed = [(100, 80), (560, 400), (540, 95), (90, 385)]           # TL, BR, TR, BL -> self-crossing
+    assert not is_convex_quad(np.array(crossed, float))
     try:
-        from mediapipe.tasks.python import vision
-    except ImportError:
-        print("  (mediapipe not installed: skipped)"); return
-    assert hasattr(vision, "HandLandmarker") and hasattr(vision, "RunningMode")
+        BoardMapper.from_corners(crossed, 1280, 720)
+        raise AssertionError("crossed corners accepted")
+    except ValueError:
+        pass
+
+
+def test_calibration_file_roundtrip_and_legacy():
+    m = BoardMapper.from_corners([(100, 80), (540, 95), (560, 400), (90, 385)], 1280, 720)
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "calibration.json")
+        m.save(p)
+        m2 = BoardMapper.load(p)
+        assert not m2.legacy and np.allclose(m2.H, m.H)
+        import json
+        data = json.load(open(p)); del data["corner_order"]; json.dump(data, open(p, "w"))
+        assert BoardMapper.load(p).legacy                             # old file -> must recalibrate
+
+
+def test_point_in_quad():
+    q = [(0, 0), (10, 0), (10, 10), (0, 10)]
+    assert point_in_convex_quad((5, 5), q) and not point_in_convex_quad((15, 5), q)
+
+
+def test_pointer_filter():
+    f = PointerFilter(dead_zone=3.0, hold=2)
+    assert f.update((100, 100))[0].tolist() == [100, 100]
+    assert f.update((101, 101))[0].tolist() == [100, 100]             # dead zone: tremor ignored
+    p, fresh = f.update((300, 100))                                    # fast move: follows mostly
+    assert fresh and 200 < p[0] < 300 and p[1] == 100
+    for _ in range(2):
+        assert f.update(None)[0] is not None                           # short loss: position kept
+    assert f.update(None)[0] is None
+    f.reset(); f.update((0, 0))
+    p = f.update((20, 0))[0]                                           # slow move: strong smoothing
+    assert 0 < p[0] < 10
+
+
+def make_app():
+    cfg = Config()
+    cfg.pdf_dirs = []
+    return App(cfg)
+
+
+def stroke(app, pts):
+    app.set_pointer(pts[0]); app.click("left")
+    for p in pts[1:]: app.set_pointer(p)
+    app.click("left")
+
+
+def test_app_pages_and_drawing():
+    app = make_app()
+    app.set_pointer((300, 300)); app.click("left")                   # Draw card
+    assert app.page == "draw"
+    stroke(app, [(300, 300), (500, 400), (700, 300)])
+    assert not app.canvas.empty() and len(app.canvas.strokes) == 1
+    app.canvas.undo(); assert app.canvas.empty()
+    app.click("right"); assert app.page == "main"
+    assert app.render().shape == (720, 1280, 3)
+
+
+def test_objects_grab_and_drop():
+    app = make_app(); app.goto("objects")
+    o = app.objects[0]
+    x, y = o["x"], o["y"]
+    app.set_pointer((x, y)); app.click("left")
+    assert app.grabbed is not None and app.grabbed["kind"] == "object"
+    app.set_pointer((x + 100, y + 50))
+    moved = app.objects[app.grabbed["i"]]
+    assert moved is o and (moved["x"], moved["y"]) == (x + 100, y + 50)
+    app.click("left"); assert app.grabbed is None
+
+
+def test_remote_buttons():
+    app = make_app()
+    app.set_pointer((300, 300)); app.remote("next")                  # Next = left click on "Draw"
+    assert app.page == "draw"
+    app.remote("prev"); assert app.page == "main"                     # Previous = right click = back
+    app.set_pointer(None); app.remote("next"); assert app.page == "main"   # no pointer, not PDF: nothing
+
+
+def test_accuracy_check():
+    app = make_app(); app._start_validate()
+    for t in app.val["targets"]:
+        app.set_pointer((t[0] + 3, t[1] + 4)); app.click("left")
+    assert np.allclose(app.val["errs"], 5.0)
+    app.render()
+
+
+def test_calibration_pattern():
+    import GUI
+    app = make_app()
+    img = app.calibration_pattern(1)                                   # corner 2 = top-right highlighted
+    assert tuple(img[5, 1274]) == GUI.RED and tuple(img[5, 5]) != GUI.RED
+
+
+def make_pdf(path):
+    doc = pymupdf.open()
+    p = doc.new_page(width=595, height=842)                           # text page
+    p.insert_text((72, 100), "Hello whiteboard world", fontsize=24)
+    p.insert_text((72, 160), "second line of text", fontsize=24)
+    p = doc.new_page(width=595, height=842)                           # "scanned" page: an image only
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 200, 100), False)
+    pix.clear_with(180)
+    p.insert_image(pymupdf.Rect(72, 72, 472, 272), pixmap=pix)
+    p = doc.new_page(width=842, height=595)                           # landscape text page
+    p.insert_text((72, 100), "Third page", fontsize=30)
+    doc.save(path); doc.close()
+
+
+def test_pdf_page():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "lesson.pdf"); make_pdf(path)
+        app = make_app()
+        try: _pdf_checks(app, path)
+        finally: app.close_pdf()
+
+
+def _pdf_checks(app, path):
+    if True:
+        app.set_pointer((640, 300)); app.click("left")              # PDF card -> chooser (no document yet)
+        assert app.page == "pdf_open"
+        app.open_pdf(path)
+        assert app.page == "pdf" and app.pdf.page_count == 3
+        img, x0, y0, s = app._pdf_view()
+        assert img.shape[0] <= 720 - TOP - 20 and img.shape[1] <= 1260 and y0 >= TOP
+
+        # annotate page 1, change page, come back: annotation kept and on its own page only
+        stroke(app, [(x0 + 50, y0 + 300), (x0 + 200, y0 + 330)])
+        assert len(app._notes()["layer"].strokes) == 1
+        app._pdf_step(1); assert app.pdf_page == 1 and not app._notes()["layer"].strokes
+        app._pdf_step(-1); assert len(app._notes()["layer"].strokes) == 1
+
+        # select tool: move the stroke
+        app._pdf_set_tool("select")
+        before = app._notes()["layer"].bbox(0)
+        app.set_pointer((x0 + 125, y0 + 315)); app.click("left")
+        assert app.grabbed["kind"] == "stroke"
+        app.set_pointer((x0 + 225, y0 + 365)); app.click("left")
+        after = app._notes()["layer"].bbox(0)
+        assert np.allclose(np.subtract(after, before), (100, 50, 100, 50))
+
+        # text tool: select "whiteboard world", lift it as a movable text element
+        app._pdf_set_tool("text")
+        words = app._word_boxes()
+        assert [w[4] for w in words][:3] == ["Hello", "whiteboard", "world"]
+        cen = lambda w: ((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)
+        app.set_pointer(cen(words[1])); app.click("left")
+        app.set_pointer(cen(words[2])); app.click("left")
+        assert [w[4] for w in app._selected_words()] == ["whiteboard", "world"]
+        labels = [b.label for b in app.buttons()]
+        assert "Copy" in labels and "Lift text" in labels
+        app.render()
+        app._copy_selection(); assert app.requests[-1] == ("copy", "whiteboard world")
+        app._lift_selection()
+        assert app.grabbed["kind"] == "text" and app.pdf_tool == "select"
+        app.set_pointer((600, 500)); app.click("left")              # drop it
+        e = app._notes()["texts"][0]
+        assert e["text"] == "whiteboard world" and (e["x"], e["y"]) == (612, 512)
+        app.set_pointer((e["x"] + 5, e["y"] + 5)); app.click("left")  # grab it again and move
+        app.set_pointer((300, 400)); app.click("left")
+        assert text_box(e)[:2] == (295.0, 395.0)
+
+        # scanned page: no text layer, nothing selectable
+        app._pdf_step(1); app._pdf_set_tool("text")
+        assert app.pdf.words(1) == [] and "scanned" in app.notice[0]
+        app.set_pointer((640, 400)); app.click("left"); assert app.pdf_sel is None
+
+        # remote: with no hand in view it turns pages; with the hand it clicks
+        app.set_pointer(None)
+        app.remote("next"); assert app.pdf_page == 2
+        app.remote("next"); assert app.pdf_page == 2                  # last page: stays
+        app.remote("prev"); app.remote("prev"); assert app.pdf_page == 0
+        assert len(app._notes()["texts"]) == 1                        # nothing lost
+        assert app.render().shape == (720, 1280, 3)
+
+        # Home and back: document state kept
+        app.home(); app.set_pointer((640, 300)); app.click("left")
+        assert app.page == "pdf" and app.pdf_page == 0
+        app.close_pdf()
+
+
+def test_bad_pdf():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "broken.pdf")
+        open(p, "w").write("not a pdf")
+        app = make_app(); app.goto("pdf_open"); app.open_pdf(p)
+        assert app.pdf is None and app.page == "pdf_open" and "Cannot open" in app.notice[0]
+
+
+def test_rotated_pdf_word_boxes():
+    """Word boxes must land on the rendered text also when a page is rotated."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "rot.pdf")
+        doc = pymupdf.open(); p = doc.new_page(width=595, height=842)
+        p.insert_text((72, 100), "Rotated", fontsize=40); p.set_rotation(90); doc.save(path); doc.close()
+        app = make_app(); app.open_pdf(path)
+        img, x0, y0, s = app._pdf_view()
+        (bx0, by0, bx1, by1, t), = app._word_boxes()
+        dark = np.argwhere(img.min(axis=2) < 128)                    # rendered text pixels
+        ty0, tx0 = dark.min(axis=0); ty1, tx1 = dark.max(axis=0)
+        assert t == "Rotated"
+        assert bx0 - 4 <= x0 + tx0 and x0 + tx1 <= bx1 + 4 and by0 - 4 <= y0 + ty0 and y0 + ty1 <= by1 + 4
+        app.close_pdf()
 
 
 if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn(); print("PASS", name)
+    tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
+    failed = 0
+    for name, fn in tests:
+        try:
+            fn(); print("ok  ", name)
+        except Exception as e:
+            failed += 1; print("FAIL", name, "->", type(e).__name__, e)
+    print(f"{len(tests) - failed}/{len(tests)} passed")
+    sys.exit(1 if failed else 0)
