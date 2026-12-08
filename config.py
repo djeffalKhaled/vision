@@ -1,8 +1,8 @@
 """Central configuration (saved to / loaded from config.json).
 
 Every tunable value of the project lives here so that nothing has to be edited
-in the source code during a demonstration: colour thresholds, remote key codes,
-camera index, file names...
+in the source code during a demonstration: camera index, window placement,
+filter constants, PDF folders, file names...
 """
 import json
 import os
@@ -21,43 +21,27 @@ class Config:
     cam_w: int = 640
     cam_h: int = 480
     intrinsics_path: str = "intrinsics.npz"   # optional (calibrate_intrinsics.py)
-    # ---- tracking mode: "marker" = coloured tip | "finger" = index finger (MediaPipe)
-    tracking: str = "marker"
-    # ---- marker segmentation (HSV, hue in degrees 0..360) --------------------
-    h_min: float = 85.0       # default marker: bright GREEN sticker / LED / cap
-    h_max: float = 160.0
-    s_min: float = 0.45
-    v_min: float = 0.35
-    min_area: int = 12        # minimum number of mask pixels (at detection scale)
-    detect_stride: int = 2    # process one pixel out of 2 in x and y (speed)
+    flip_x: bool = False                      # mirror horizontal hand movement when needed
     # ---- finger tracking (MediaPipe) -------------------------------------------
     hand_max_hands: int = 2
-    finger_smooth: float = 0.3   # 1 = no delay, lower = smoother but laggier
     # ---- pointer stabilisation (board pixels) --------------------------------
     filt_min_alpha: float = 0.25
     filt_max_alpha: float = 0.85
     filt_speed_ref: float = 120.0
     filt_dead_zone: float = 3.0
     hold_frames: int = 8      # frames during which a lost pointer is kept
-    # ---- remote control -------------------------------------------------------
-    # "Next" button     -> LEFT  click      "Previous" button -> RIGHT click
-    # Codes returned by cv2.waitKeyEx(): Windows PgDn/PgUp/Right/Left,
-    # Linux(GTK) PgDn/PgUp/Right/Left. Run key_discovery.py to find YOUR codes.
-    next_keys: list = field(default_factory=lambda: [2228224, 65366])   # Page Down
-    prev_keys: list = field(default_factory=lambda: [2162688, 65365])   # Page Up
-    next_names: list = field(default_factory=lambda: ["page_down"])
-    prev_names: list = field(default_factory=lambda: ["page_up"])
-    # Keyboard arrows (work like the remote, handy without a remote):
-    #   arrows_literal = False : Right arrow = Next (left click),  Left arrow = Previous (right click)
-    #   arrows_literal = True  : Left arrow = LEFT click,          Right arrow = RIGHT click
-    arrows_literal: bool = False
-    arrow_left_keys: list = field(default_factory=lambda: [2424832, 65361])
-    arrow_right_keys: list = field(default_factory=lambda: [2555904, 65363])
-    use_pynput: bool = False  # True: global key listener (works without window focus)
-    debounce_s: float = 0.15
+    # ---- presenter remote -------------------------------------------------------
+    # The remote's two buttons arrive as MOUSE buttons on the board window:
+    # left button = "Previous", right button = "Next" (see App.remote).
+    debounce_s: float = 0.15  # presses of the same button closer than this are ignored
+    # ---- board window -----------------------------------------------------------
+    fullscreen: bool = True               # f toggles it at run time
+    window_pos: list = field(default_factory=lambda: [0, 0])   # top-left of the board window on the
+                                          # desktop: e.g. [1920, 0] puts it on a projector set as 2nd screen
+    # ---- PDF page -----------------------------------------------------------------
+    pdf_dirs: list = field(default_factory=lambda: ["pdfs", "~/Documents", "~/Downloads", "~/Desktop"])
     # ---- files ----------------------------------------------------------------
     calib_path: str = "calibration.json"
-    images_dir: str = "images"
 
     # ------------------------------------------------------------------------
     @staticmethod
