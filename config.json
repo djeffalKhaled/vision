@@ -1,0 +1,49 @@
+{
+  "board_w": 1280,
+  "board_h": 720,
+  "camera_index": 0,
+  "cam_w": 640,
+  "cam_h": 480,
+  "intrinsics_path": "intrinsics.npz",
+  "tracking": "marker",
+  "h_min": 71.23078918457031,
+  "h_max": 127.23078918457031,
+  "s_min": 0.25,
+  "v_min": 0.2254902243614197,
+  "min_area": 12,
+  "detect_stride": 2,
+  "hand_max_hands": 2,
+  "finger_smooth": 0.3,
+  "filt_min_alpha": 0.25,
+  "filt_max_alpha": 0.85,
+  "filt_speed_ref": 120.0,
+  "filt_dead_zone": 3.0,
+  "hold_frames": 8,
+  "next_keys": [
+    2228224,
+    65366
+  ],
+  "prev_keys": [
+    2162688,
+    65365
+  ],
+  "next_names": [
+    "page_down"
+  ],
+  "prev_names": [
+    "page_up"
+  ],
+  "arrows_literal": false,
+  "arrow_left_keys": [
+    2424832,
+    65361
+  ],
+  "arrow_right_keys": [
+    2555904,
+    65363
+  ],
+  "use_pynput": false,
+  "debounce_s": 0.15,
+  "calib_path": "calibration.json",
+  "images_dir": "images"
+}
